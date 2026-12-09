@@ -1,8 +1,29 @@
 import "./globals.css";
 import type { Metadata } from "next";
 import { Providers } from "./providers";
-import { Poppins, Urbanist } from "next/font/google";
+import { Instrument_Sans, Poppins, Red_Hat_Text, Source_Code_Pro } from "next/font/google";
 import { siteConfig } from "@/data/data";
+
+const instrumentSans = Instrument_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-instrument-sans",
+  display: "swap",
+});
+
+const redHatText = Red_Hat_Text({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-red-hat-text",
+  display: "swap",
+});
+
+const sourceCodePro = Source_Code_Pro({
+  subsets: ["latin"],
+  weight: ["500"],
+  variable: "--font-source-code-pro",
+  display: "swap",
+});
 
 const poppins = Poppins({
   subsets: ["latin"],
@@ -11,49 +32,42 @@ const poppins = Poppins({
   display: "swap",
 });
 
-const urbanist = Urbanist({
-  subsets: ["latin"],
-  weight: ["500", "700", "800"],
-  variable: "--font-urbanist",
-  display: "swap",
-});
-
 const BASE_URL = siteConfig.url;
 
 export const metadata: Metadata = {
   metadataBase: new URL(BASE_URL),
   title: {
-    default: `${siteConfig.title} | ${siteConfig.name}`,
-    template: `%s | ${siteConfig.name}`,
+    default: "AssurFlow — Gestion de cabinet d'assurance",
+    template: "%s | AssurFlow",
   },
-  description: siteConfig.description,
+  description:
+    "Système de gestion pour cabinets et courtiers d'assurance en Afrique francophone : portefeuille clients, contrats, échéances, sinistres et documents.",
   keywords: [
-    "Next.js 16",
-    "React 19",
-    "Tailwind CSS",
-    "Shadcn UI",
-    "Redux Toolkit",
-    "Axios",
-    "Neon Postgres",
-    "n8n",
-    "TypeScript",
-    "Boilerplate",
-    "Starter Template",
+    "AssurFlow",
+    "Courtage assurance",
+    "Cabinet d'assurance",
+    "Afrique francophone",
+    "Code CIMA",
+    "Comptes courants",
+    "Bordereaux",
+    "Sinistres",
+    "Next.js",
   ],
-  authors: [{ name: siteConfig.author, url: BASE_URL }],
-  creator: siteConfig.author,
-  publisher: siteConfig.author,
+  authors: [{ name: "AssurFlow", url: BASE_URL }],
+  creator: "AssurFlow",
+  publisher: "AssurFlow",
   openGraph: {
-    title: siteConfig.title,
-    description: siteConfig.description,
+    title: "AssurFlow — Gestion de cabinet d'assurance",
+    description:
+      "Système de gestion pour cabinets et courtiers d'assurance en Afrique francophone : portefeuille clients, contrats, échéances, sinistres et documents.",
     url: BASE_URL,
-    siteName: siteConfig.name,
+    siteName: "AssurFlow",
     images: [
       {
         url: "/media/placeholder.webp",
         width: 1200,
         height: 630,
-        alt: siteConfig.title,
+        alt: "AssurFlow — Gestion de cabinet d'assurance",
       },
     ],
     locale: "fr_FR",
@@ -61,8 +75,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: siteConfig.title,
-    description: siteConfig.description,
+    title: "AssurFlow — Gestion de cabinet d'assurance",
+    description:
+      "Système de gestion pour cabinets et courtiers d'assurance en Afrique francophone : portefeuille clients, contrats, échéances, sinistres et documents.",
     images: ["/media/placeholder.webp"],
   },
   alternates: {
@@ -73,7 +88,7 @@ export const metadata: Metadata = {
     follow: true,
   },
   icons: {
-    icon: "/media/placeholder.webp",
+    icon: "/favicon.ico",
   },
 };
 
@@ -83,8 +98,18 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="fr" suppressHydrationWarning>
-      <body className={`${poppins.variable} ${urbanist.variable} font-sans antialiased`}>
+    <html
+      lang="fr"
+      suppressHydrationWarning
+      className={`${instrumentSans.variable} ${redHatText.variable} ${sourceCodePro.variable} ${poppins.variable}`}
+    >
+      <head>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
+          rel="stylesheet"
+        />
+      </head>
+      <body className="bg-light-surface text-light-on-surface font-body antialiased">
         <Providers>{children}</Providers>
       </body>
     </html>

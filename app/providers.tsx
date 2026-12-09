@@ -8,6 +8,7 @@ import { ThemeProvider } from 'next-themes';
 import posthog from '@/instrumentation-client';
 import { PostHogProvider } from 'posthog-js/react';
 import PostHogPageView from '@/components/PostHogPageView';
+import { PostHogAuthSync } from '@/components/google-auth';
 import { Suspense } from 'react';
 
 export function Providers({ children }: PropsWithChildren) {
@@ -16,6 +17,7 @@ export function Providers({ children }: PropsWithChildren) {
       <Suspense fallback={null}>
         <PostHogPageView />
       </Suspense>
+      <PostHogAuthSync />
       <Provider store={store}>
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
           {children}
