@@ -1,34 +1,39 @@
-﻿'use client';
+'use client';
 
 import React, { useMemo, useState } from 'react';
 import { ClaimStatusBadge } from '@/components/assurflow/status-badge';
 import { useApp } from '@/components/assurflow/app-context';
-import { SEED_CLAIMS } from '@/data/assurflow/seed-data';
 import { ClaimStatus, ClaimType, InsuranceCompany } from '@/types/assurflow';
+import { parseFrDateStrict } from '@/lib/assurflow/production-export';
+import { getFilterableCompanyNames } from '@/lib/assurflow/referentials';
 
 export const ClaimsListPage: React.FC = () => {
-  const { claims, navigate, getClientName } = useApp();
+  const { claims, insuranceCompanies, navigate, getClientName } = useApp();
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | ClaimType>('all');
   const [companyFilter, setCompanyFilter] = useState<'all' | InsuranceCompany>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | ClaimStatus>('all');
   const [periodFilter, setPeriodFilter] = useState('all');
 
-  const delta = claims.length - SEED_CLAIMS.length;
-  const totalClaims = 42 + delta;
-  const declaredCount =
-    4 + claims.filter((c) => c.status === 'Déclaré').length;
-  const inProgressCount =
-    10 + claims.filter((c) => c.status === 'En cours').length;
-  const waitingDocsCount =
-    4 + claims.filter((c) => c.status === 'En attente de pièces').length;
-  const waitingInsurerCount =
-    5 + claims.filter((c) => c.status === "En attente de l'assureur").length;
-  const closedCount =
-    14 +
-    claims.filter(
-      (c) => c.status === 'Indemnisé' || c.status === 'Clôturé'
-    ).length;
+  const filterableCompanies = useMemo(
+    () =>
+      getFilterableCompanyNames(
+        insuranceCompanies,
+        claims.map((c) => c.company)
+      ),
+    [insuranceCompanies, claims]
+  );
+
+  const totalClaims = claims.length;
+  const declaredCount = claims.filter((c) => c.status === 'Déclaré').length;
+  const inProgressCount = claims.filter((c) => c.status === 'En cours').length;
+  const waitingDocsCount = claims.filter((c) => c.status === 'En attente de pièces').length;
+  const waitingInsurerCount = claims.filter(
+    (c) => c.status === "En attente de l'assureur"
+  ).length;
+  const closedCount = claims.filter(
+    (c) => c.status === 'Indemnisé' || c.status === 'Clôturé'
+  ).length;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -42,12 +47,21 @@ export const ClaimsListPage: React.FC = () => {
       const matchT = typeFilter === 'all' || cl.type === typeFilter;
       const matchC = companyFilter === 'all' || cl.company === companyFilter;
       const matchS = statusFilter === 'all' || cl.status === statusFilter;
-      const matchP =
-        periodFilter === 'all' ||
-        (periodFilter === 'month' &&
-          (cl.incidentDate.endsWith('/11/2026') || cl.incidentDate.endsWith('/12/2026'))) ||
-        (periodFilter === 'quarter' && cl.incidentDate.endsWith('/2026')) ||
-        (periodFilter === 'year' && cl.incidentDate.endsWith('/2026'));
+      let matchP = periodFilter === 'all';
+      if (!matchP) {
+        const dt = parseFrDateStrict(cl.incidentDate);
+        if (dt) {
+          const year = dt.getUTCFullYear();
+          const month = dt.getUTCMonth() + 1;
+          if (periodFilter === 'month') {
+            matchP = year === 2026 && month === 12;
+          } else if (periodFilter === 'quarter') {
+            matchP = year === 2026 && month >= 10 && month <= 12;
+          } else if (periodFilter === 'year') {
+            matchP = year === 2026;
+          }
+        }
+      }
       return matchQ && matchT && matchC && matchS && matchP;
     });
   }, [claims, search, typeFilter, companyFilter, statusFilter, periodFilter, getClientName]);
@@ -63,16 +77,29 @@ export const ClaimsListPage: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => navigate('claim-new')}
-          className="inline-flex items-center justify-center gap-gutter-xs px-4 py-2.5 bg-light-primary text-light-on-primary rounded font-label text-label-lg hover:bg-brand-navy/90 self-start sm:self-auto whitespace-nowrap"
-        >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-            add
-          </span>
-          <span>Nouveau sinistre</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-gutter-sm self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => navigate('data-import', { importTarget: 'claims' })}
+            className="inline-flex items-center justify-center gap-gutter-xs px-3.5 py-2.5 bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant rounded font-label text-label-lg hover:bg-light-surface-container-low transition-colors whitespace-nowrap"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              upload_file
+            </span>
+            <span>Importer Excel</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('claim-new')}
+            className="inline-flex items-center justify-center gap-gutter-xs px-4 py-2.5 bg-light-primary text-light-on-primary rounded font-label text-label-lg hover:bg-brand-navy/90 whitespace-nowrap"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              add
+            </span>
+            <span>Nouveau sinistre</span>
+          </button>
+        </div>
       </section>
 
       {/* 6 KPI Cards */}
@@ -175,11 +202,11 @@ export const ClaimsListPage: React.FC = () => {
           className="px-3 py-2 bg-light-surface-container-lowest border border-light-outline-variant rounded font-label text-label-md text-light-on-surface"
         >
           <option value="all">Toutes compagnies</option>
-          <option value="AXA Sénégal">AXA Sénégal</option>
-          <option value="NSIA Assurances">NSIA Assurances</option>
-          <option value="SUNU Assurances">SUNU Assurances</option>
-          <option value="Allianz Sénégal">Allianz Sénégal</option>
-          <option value="Sonam">Sonam</option>
+          {filterableCompanies.map((comp) => (
+            <option key={comp} value={comp}>
+              {comp}
+            </option>
+          ))}
         </select>
 
         <select

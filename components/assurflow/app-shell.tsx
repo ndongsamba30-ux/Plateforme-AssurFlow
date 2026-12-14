@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useMemo, useState } from 'react';
 import { useApp } from '@/components/assurflow/app-context';
@@ -50,19 +50,21 @@ const NAV_ITEMS: {
   },
   {
     id: 'current-accounts',
-    matchPages: [
-      'current-accounts',
-      'current-account-detail',
-      'current-account-reconciliation',
-    ],
+    matchPages: ['current-accounts', 'current-account-detail'],
     label: 'Comptes courants',
     icon: 'account_balance_wallet',
   },
   {
-    id: 'bordereaux',
-    matchPages: ['bordereaux', 'bordereau-detail'],
+    id: 'production-export',
+    matchPages: ['production-export', 'bordereaux'],
     label: 'Bordereaux',
-    icon: 'receipt_long',
+    icon: 'table_view',
+  },
+  {
+    id: 'data-import',
+    matchPages: ['data-import'],
+    label: 'Import Excel',
+    icon: 'upload_file',
   },
   {
     id: 'documents',
@@ -112,13 +114,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const activeCollaboratorsCount = collaborators.filter((c) => c.active).length;
   const unreadNotifs = notifications.filter((n) => n.unread).length;
 
-  // Baseline counts synced with portfolio metrics + live additions
-  const renewalsCount = 14 + contracts.filter((c) => c.daysRemaining >= 0 && c.daysRemaining <= 30).length;
-  const activeClaimsCount =
-    7 +
-    claims.filter(
-      (c) => c.status !== 'Indemnisé' && c.status !== 'Refusé' && c.status !== 'Clôturé'
-    ).length;
+  // Compteurs réels basés sur le portefeuille actif
+  const renewalsCount = contracts.filter(
+    (c) => c.status !== 'Suspendu' && c.daysRemaining >= 0 && c.daysRemaining <= 30
+  ).length;
+  const activeClaimsCount = claims.filter(
+    (c) => c.status !== 'Indemnisé' && c.status !== 'Refusé' && c.status !== 'Clôturé'
+  ).length;
 
   const searchResults = useMemo(() => {
     const q = globalQuery.trim().toLowerCase();

@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React from 'react';
 import { BrandLogo } from '@/components/assurflow/brand-logo';
@@ -497,14 +497,14 @@ const CurrentAccountsScreenPreview: React.FC = () => (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
         <h3 className="font-headline text-title-md text-light-on-surface">
-          Comptes courants · Article 559 Code CIMA
+          Comptes courants · Modèle 10 rubriques
         </h3>
         <p className="font-body text-body-sm text-light-on-surface-variant">
-          Tenue par compagnie, rapprochement des relevés et validation trimestrielle
+          Tenue mensuelle, trimestrielle et annuelle par compagnie avec saisie flexible et export Excel
         </p>
       </div>
       <span className="px-2.5 py-1 rounded bg-light-secondary text-light-on-secondary font-label text-label-sm whitespace-nowrap">
-        Rapprochement
+        Export Excel
       </span>
     </div>
 
@@ -517,7 +517,7 @@ const CurrentAccountsScreenPreview: React.FC = () => (
               <th className="px-3 py-2 text-right whitespace-nowrap">Débit</th>
               <th className="px-3 py-2 text-right whitespace-nowrap">Crédit</th>
               <th className="px-3 py-2 text-right whitespace-nowrap">Solde</th>
-              <th className="px-3 py-2 whitespace-nowrap">Rapprochement</th>
+              <th className="px-3 py-2 whitespace-nowrap">Statut</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-light-outline-variant font-body text-body-sm">
@@ -534,13 +534,13 @@ const CurrentAccountsScreenPreview: React.FC = () => (
               <td className="px-3 py-2 text-right font-mono tabular-nums text-warning font-medium whitespace-nowrap">
                 5 530 000 (C)
               </td>
-              <td className="px-3 py-2 text-warning font-medium whitespace-nowrap">
-                À rapprocher
+              <td className="px-3 py-2 text-light-primary font-medium whitespace-nowrap">
+                À jour
               </td>
             </tr>
             <tr>
               <td className="px-3 py-2 font-medium text-light-on-surface whitespace-nowrap">
-                AXA Assurances
+                AXA Sénégal
               </td>
               <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                 6 180 000 FCFA
@@ -551,8 +551,8 @@ const CurrentAccountsScreenPreview: React.FC = () => (
               <td className="px-3 py-2 text-right font-mono tabular-nums text-light-secondary font-medium whitespace-nowrap">
                 1 360 000 (D)
               </td>
-              <td className="px-3 py-2 text-light-error font-medium whitespace-nowrap">
-                Écart à examiner
+              <td className="px-3 py-2 text-light-primary font-medium whitespace-nowrap">
+                À jour
               </td>
             </tr>
             <tr>
@@ -569,12 +569,12 @@ const CurrentAccountsScreenPreview: React.FC = () => (
                 3 490 000 (C)
               </td>
               <td className="px-3 py-2 text-success font-medium whitespace-nowrap">
-                Rapproché
+                À jour
               </td>
             </tr>
             <tr>
               <td className="px-3 py-2 font-medium text-light-on-surface whitespace-nowrap">
-                ASKIA Assurances
+                Askia Assurances
               </td>
               <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                 1 840 000 FCFA
@@ -586,7 +586,7 @@ const CurrentAccountsScreenPreview: React.FC = () => (
                 0 FCFA
               </td>
               <td className="px-3 py-2 text-success font-medium whitespace-nowrap">
-                Validé T4
+                Validé
               </td>
             </tr>
           </tbody>

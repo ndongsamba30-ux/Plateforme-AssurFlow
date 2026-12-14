@@ -1,9 +1,8 @@
-﻿'use client';
+'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { ContractStatusBadge } from '@/components/assurflow/status-badge';
 import { formatFcfa, useApp } from '@/components/assurflow/app-context';
-import { SEED_CONTRACTS } from '@/data/assurflow/seed-data';
 import {
   Contract,
   ContractEmissionMode,
@@ -20,10 +19,24 @@ import {
   parseRateInput,
   resolveCommissionRateSource,
 } from '@/lib/assurflow/contract-financials';
+import {
+  buildProductionExportPreview,
+  exportProductionExcel,
+} from '@/lib/assurflow/production-export';
+import {
+  getCompatibleInsuranceTypes,
+  getFilterableCompanyNames,
+} from '@/lib/assurflow/referentials';
+
+const PAGE_SIZE = 15;
 
 export const ContractsListPage: React.FC = () => {
   const {
     contracts,
+    clients,
+    cabinet,
+    insuranceCompanies,
+    insuranceTypes,
     navParams,
     navigate,
     getClientName,
@@ -54,6 +67,14 @@ export const ContractsListPage: React.FC = () => {
   const [editCommissionRate, setEditCommissionRate] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
 
+  // Modal Exporter Excel
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportStartDate, setExportStartDate] = useState('01/01/2026');
+  const [exportEndDate, setExportEndDate] = useState('31/12/2026');
+  const [exportCompany, setExportCompany] = useState<string>('ALL');
+  const [exportType, setExportType] = useState<string>('ALL');
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
+
   useEffect(() => {
     if (navParams.contractId) {
       const target = contracts.find((c) => c.id === navParams.contractId);
@@ -63,12 +84,16 @@ export const ContractsListPage: React.FC = () => {
     }
   }, [navParams.contractId, contracts]);
 
-  const delta = contracts.length - SEED_CONTRACTS.length;
-  const totalCount = 330 + delta;
-  const activeCount = 312 + delta;
-  const upcomingCount =
-    14 + contracts.filter((c) => c.daysRemaining >= 0 && c.daysRemaining <= 30).length;
-  const expiredCount = 11 + contracts.filter((c) => c.status === 'Expiré').length;
+  const totalCount = contracts.length;
+  const activeCount = contracts.filter(
+    (c) => c.status === 'Actif' || c.status === 'À renouveler'
+  ).length;
+  const upcomingCount = contracts.filter(
+    (c) => c.status !== 'Suspendu' && c.daysRemaining >= 0 && c.daysRemaining <= 30
+  ).length;
+  const expiredCount = contracts.filter(
+    (c) => c.status === 'Expiré' || c.daysRemaining < 0
+  ).length;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -79,13 +104,21 @@ export const ContractsListPage: React.FC = () => {
         ct.reference.toLowerCase().includes(q) ||
         clientName.includes(q) ||
         ct.company.toLowerCase().includes(q);
-      const matchC = companyFilter === 'all' || ct.company === companyFilter;
+      const matchC =
+        companyFilter === 'all' ||
+        ct.company.trim().toLowerCase() === companyFilter.trim().toLowerCase();
       const matchT = typeFilter === 'all' || ct.type === typeFilter;
       const matchS = statusFilter === 'all' || ct.status === statusFilter;
       const matchP =
         periodFilter === 'all' ||
-        (periodFilter === '30j' && ct.daysRemaining >= 0 && ct.daysRemaining <= 30) ||
-        (periodFilter === '60j' && ct.daysRemaining >= 0 && ct.daysRemaining <= 60) ||
+        (periodFilter === '30j' &&
+          ct.status !== 'Suspendu' &&
+          ct.daysRemaining >= 0 &&
+          ct.daysRemaining <= 30) ||
+        (periodFilter === '60j' &&
+          ct.status !== 'Suspendu' &&
+          ct.daysRemaining >= 0 &&
+          ct.daysRemaining <= 60) ||
         (periodFilter === 'expired' && (ct.status === 'Expiré' || ct.daysRemaining < 0));
       return matchQ && matchC && matchT && matchS && matchP;
     });
@@ -99,12 +132,20 @@ export const ContractsListPage: React.FC = () => {
     getClientName,
   ]);
 
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(pageIdx, totalPages);
+  const paginatedContracts = useMemo(
+    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filtered, safePage]
+  );
+
   const resetFilters = () => {
     setSearch('');
     setCompanyFilter('all');
     setTypeFilter('all');
     setStatusFilter('all');
     setPeriodFilter('all');
+    setPageIdx(1);
   };
 
   const openEdit = (ct: Contract) => {
@@ -122,6 +163,85 @@ export const ContractsListPage: React.FC = () => {
     setEditError(null);
   };
 
+  const filterCompanyOptions = useMemo(
+    () =>
+      getFilterableCompanyNames(
+        insuranceCompanies,
+        contracts.map((c) => c.company)
+      ),
+    [insuranceCompanies, contracts]
+  );
+
+  const filterTypeOptions = useMemo(() => {
+    const compatible = getCompatibleInsuranceTypes(
+      insuranceTypes,
+      insuranceCompanies,
+      companyFilter === 'all' ? null : companyFilter,
+      { includeInactive: true }
+    );
+    const names = new Set(compatible.map((t) => t.name));
+    contracts.forEach((c) => {
+      if (companyFilter === 'all' || c.company === companyFilter) {
+        if (c.type) names.add(c.type);
+      }
+    });
+    return Array.from(names);
+  }, [insuranceTypes, insuranceCompanies, contracts, companyFilter]);
+
+  const editCompatibleTypes = useMemo(
+    () =>
+      getCompatibleInsuranceTypes(
+        insuranceTypes,
+        insuranceCompanies,
+        editContract?.company ?? null,
+        { preserveType: editContract?.type }
+      ),
+    [insuranceTypes, insuranceCompanies, editContract]
+  );
+
+  const editCompanyObj = useMemo(
+    () =>
+      editContract
+        ? insuranceCompanies.find((c) => c.name === editContract.company)
+        : undefined,
+    [insuranceCompanies, editContract]
+  );
+
+  const exportCompatibleTypes = useMemo(() => {
+    const compatible = getCompatibleInsuranceTypes(
+      insuranceTypes,
+      insuranceCompanies,
+      exportCompany === 'ALL' ? null : exportCompany,
+      { includeInactive: true }
+    );
+    const names = new Set(compatible.map((t) => t.name));
+    contracts
+      .filter((c) => exportCompany === 'ALL' || c.company === exportCompany)
+      .forEach((c) => {
+        if (c.type) names.add(c.type);
+      });
+    return Array.from(names);
+  }, [insuranceTypes, insuranceCompanies, contracts, exportCompany]);
+
+  useEffect(() => {
+    if (exportType !== 'ALL' && !exportCompatibleTypes.includes(exportType)) {
+      setExportType('ALL');
+    }
+  }, [exportCompatibleTypes, exportType]);
+
+  const exportPreview = useMemo(
+    () =>
+      buildProductionExportPreview({
+        contracts,
+        clients,
+        startDate: exportStartDate,
+        endDate: exportEndDate,
+        companyFilter: exportCompany,
+        typeFilter: exportType,
+      }),
+    [contracts, clients, exportStartDate, exportEndDate, exportCompany, exportType]
+  );
+
   const parsedEditNet = useMemo(() => parseFcfaInput(editNetPremium), [editNetPremium]);
   const parsedEditAcc = useMemo(() => parseFcfaInput(editAccessories), [editAccessories]);
   const parsedEditTtc = useMemo(() => parseFcfaInput(editTtcPremium), [editTtcPremium]);
@@ -133,7 +253,15 @@ export const ContractsListPage: React.FC = () => {
     () => calculateContractCommission(parsedEditNet, parsedEditAcc, parsedEditRate),
     [parsedEditNet, parsedEditAcc, parsedEditRate]
   );
-  const editReferenceRate = useMemo(() => getReferenceCommissionRate(editType), [editType]);
+  const editReferenceRate = useMemo(
+    () =>
+      getReferenceCommissionRate(
+        editType,
+        insuranceTypes,
+        editCompanyObj?.id ?? null
+      ),
+    [editType, insuranceTypes, editCompanyObj?.id]
+  );
 
   const handleSaveEdit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -185,7 +313,12 @@ export const ContractsListPage: React.FC = () => {
       accessoriesFcfa: parsedEditAcc ?? null,
       ttcPremiumFcfa: parsedEditTtc ?? null,
       commissionRatePercent: parsedEditRate ?? null,
-      commissionRateSource: resolveCommissionRateSource(editType, parsedEditRate),
+      commissionRateSource: resolveCommissionRateSource(
+        editType,
+        parsedEditRate,
+        insuranceTypes,
+        editCompanyObj?.id ?? null
+      ),
       commissionAmountFcfa: editComputedCommission ?? null,
       financialVerified: allFourFinancialsComplete
         ? true
@@ -194,6 +327,28 @@ export const ContractsListPage: React.FC = () => {
     });
     showToast(`Contrat ${editContract.reference} mis à jour.`);
     setEditContract(null);
+  };
+
+  const handleConfirmContractExcelExport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!exportPreview.validPeriod) {
+      showToast(exportPreview.periodError ?? 'Période invalide.');
+      return;
+    }
+    if (exportPreview.rows.length === 0) {
+      showToast('Aucun contrat trouvé pour cette période d’effet.');
+      return;
+    }
+    try {
+      setIsExportingExcel(true);
+      const filename = await exportProductionExcel(exportPreview, cabinet.name);
+      setExportModalOpen(false);
+      showToast(`Export Excel généré : ${filename}`);
+    } catch {
+      showToast("Erreur lors de la génération du fichier Excel (.xlsx).");
+    } finally {
+      setIsExportingExcel(false);
+    }
   };
 
   return (
@@ -207,16 +362,44 @@ export const ContractsListPage: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => navigate('contract-new')}
-          className="inline-flex items-center justify-center gap-gutter-xs px-4 py-2.5 bg-light-primary text-light-on-primary rounded font-label text-label-lg transition-colors hover:bg-brand-navy/90 self-start sm:self-auto whitespace-nowrap"
-        >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-            add
-          </span>
-          <span>Ajouter un contrat</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-gutter-sm self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => navigate('data-import', { importTarget: 'contracts' })}
+            className="inline-flex items-center justify-center gap-gutter-xs px-3.5 py-2.5 bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant rounded font-label text-label-lg hover:bg-light-surface-container-low transition-colors whitespace-nowrap"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              upload_file
+            </span>
+            <span>Importer Excel</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setExportCompany(companyFilter === 'all' ? 'ALL' : companyFilter);
+              setExportType(typeFilter === 'all' ? 'ALL' : typeFilter);
+              setExportModalOpen(true);
+            }}
+            className="inline-flex items-center justify-center gap-gutter-xs px-3.5 py-2.5 bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant rounded font-label text-label-lg hover:bg-light-surface-container-low transition-colors whitespace-nowrap"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              table_view
+            </span>
+            <span>Exporter Excel</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('contract-new')}
+            className="inline-flex items-center justify-center gap-gutter-xs px-4 py-2.5 bg-light-primary text-light-on-primary rounded font-label text-label-lg transition-colors hover:bg-brand-navy/90 whitespace-nowrap"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              add
+            </span>
+            <span>Ajouter un contrat</span>
+          </button>
+        </div>
       </section>
 
       {/* 4 KPI Cards */}
@@ -324,7 +507,10 @@ export const ContractsListPage: React.FC = () => {
             <input
               type="search"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPageIdx(1);
+              }}
               placeholder="Référence ou client..."
               className="w-full pl-9 pr-3 py-2 bg-light-surface border border-light-outline-variant rounded font-body text-body-md text-light-on-surface placeholder:text-light-outline focus:bg-light-surface-container-lowest focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none"
             />
@@ -332,37 +518,44 @@ export const ContractsListPage: React.FC = () => {
 
           <select
             value={companyFilter}
-            onChange={(e) => setCompanyFilter(e.target.value as 'all' | InsuranceCompany)}
+            onChange={(e) => {
+              setCompanyFilter(e.target.value as 'all' | InsuranceCompany);
+              setPageIdx(1);
+            }}
             aria-label="Compagnie d'assurance"
             className="px-3 py-2 bg-light-surface-container-lowest border border-light-outline-variant rounded font-label text-label-md text-light-on-surface focus:border-light-primary"
           >
             <option value="all">Toutes compagnies</option>
-            <option value="AXA Sénégal">AXA Sénégal</option>
-            <option value="NSIA Assurances">NSIA Assurances</option>
-            <option value="SUNU Assurances">SUNU Assurances</option>
-            <option value="Allianz Sénégal">Allianz Sénégal</option>
-            <option value="Sonam">Sonam</option>
-            <option value="Askia Assurances">Askia Assurances</option>
+            {filterCompanyOptions.map((cName) => (
+              <option key={cName} value={cName}>
+                {cName}
+              </option>
+            ))}
           </select>
 
           <select
             value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value as 'all' | ContractType)}
+            onChange={(e) => {
+              setTypeFilter(e.target.value as 'all' | ContractType);
+              setPageIdx(1);
+            }}
             aria-label="Type d'assurance"
             className="px-3 py-2 bg-light-surface-container-lowest border border-light-outline-variant rounded font-label text-label-md text-light-on-surface focus:border-light-primary"
           >
             <option value="all">Tous types</option>
-            <option value="Automobile">Automobile</option>
-            <option value="Santé">Santé</option>
-            <option value="Habitation">Habitation</option>
-            <option value="Multirisque pro">Multirisque pro</option>
-            <option value="Responsabilité civile">Responsabilité civile</option>
-            <option value="Autre">Autre</option>
+            {filterTypeOptions.map((tName) => (
+              <option key={tName} value={tName}>
+                {tName}
+              </option>
+            ))}
           </select>
 
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'all' | ContractStatus)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as 'all' | ContractStatus);
+              setPageIdx(1);
+            }}
             aria-label="Statut"
             className="px-3 py-2 bg-light-surface-container-lowest border border-light-outline-variant rounded font-label text-label-md text-light-on-surface focus:border-light-primary"
           >
@@ -375,9 +568,10 @@ export const ContractsListPage: React.FC = () => {
 
           <select
             value={periodFilter}
-            onChange={(e) =>
-              setPeriodFilter(e.target.value as 'all' | '30j' | '60j' | 'expired')
-            }
+            onChange={(e) => {
+              setPeriodFilter(e.target.value as 'all' | '30j' | '60j' | 'expired');
+              setPageIdx(1);
+            }}
             aria-label="Période d'échéance"
             className="px-3 py-2 bg-light-surface-container-lowest border border-light-outline-variant rounded font-label text-label-md text-light-on-surface focus:border-light-primary"
           >
@@ -432,7 +626,7 @@ export const ContractsListPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant">
-                {filtered.map((ct) => (
+                {paginatedContracts.map((ct) => (
                   <tr
                     key={ct.id}
                     className="hover:bg-light-surface-container-low transition-colors"
@@ -572,15 +766,15 @@ export const ContractsListPage: React.FC = () => {
         {/* Pagination Footer */}
         <div className="px-gutter-md lg:px-gutter-lg py-3 border-t border-light-outline-variant flex items-center justify-between gap-gutter-sm">
           <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-            Page {pageIdx} sur 55
+            Page {safePage} sur {totalPages}
           </span>
           <div className="inline-flex items-center gap-gutter-xs">
             <button
               type="button"
-              disabled={pageIdx <= 1}
+              disabled={safePage <= 1}
               onClick={() => setPageIdx((p) => Math.max(1, p - 1))}
               className={`px-3 py-1.5 rounded border border-light-outline-variant font-label text-label-md ${
-                pageIdx <= 1
+                safePage <= 1
                   ? 'bg-light-surface-variant text-light-on-surface-variant cursor-not-allowed'
                   : 'bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container-low'
               }`}
@@ -589,8 +783,13 @@ export const ContractsListPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setPageIdx((p) => Math.min(55, p + 1))}
-              className="px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container-low font-label text-label-md"
+              disabled={safePage >= totalPages}
+              onClick={() => setPageIdx((p) => Math.min(totalPages, p + 1))}
+              className={`px-3 py-1.5 rounded border border-light-outline-variant font-label text-label-md ${
+                safePage >= totalPages
+                  ? 'bg-light-surface-variant text-light-on-surface-variant cursor-not-allowed'
+                  : 'bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container-low'
+              }`}
             >
               Suivant
             </button>
@@ -732,7 +931,7 @@ export const ContractsListPage: React.FC = () => {
                               Commission calculée (rémunération cabinet)
                             </p>
                             <p className="font-body text-body-sm text-light-on-surface-variant">
-                              (Prime nette + Accessoires) × Taux · Distincte de la prime TTC
+                              (Prime nette × Taux) + Accessoires · Distincte de la prime TTC
                             </p>
                           </div>
                           <span className="font-headline text-title-md text-light-primary tabular-nums text-right shrink-0">
@@ -853,12 +1052,11 @@ export const ContractsListPage: React.FC = () => {
                     onChange={(e) => setEditType(e.target.value as ContractType)}
                     className="px-3 py-2 bg-light-surface-container-lowest border border-light-outline-variant rounded font-body text-body-md text-light-on-surface"
                   >
-                    <option value="Automobile">Automobile</option>
-                    <option value="Santé">Santé</option>
-                    <option value="Habitation">Habitation</option>
-                    <option value="Multirisque pro">Multirisque pro</option>
-                    <option value="Responsabilité civile">Responsabilité civile</option>
-                    <option value="Autre">Autre</option>
+                    {editCompatibleTypes.map((t) => (
+                      <option key={t.id} value={t.name}>
+                        {t.name}
+                      </option>
+                    ))}
                   </select>
                 </label>
 
@@ -1010,6 +1208,151 @@ export const ContractsListPage: React.FC = () => {
                   className="px-4 py-2 rounded bg-light-primary text-light-on-primary font-label text-label-lg"
                 >
                   Enregistrer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Export Excel Modal */}
+      {exportModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Exporter les contrats en Excel"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-light-on-surface/40 p-gutter-md"
+        >
+          <div className="w-full max-w-lg bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden">
+            <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex items-center justify-between">
+              <div>
+                <h2 className="font-headline text-title-lg text-light-on-surface">
+                  Exporter les contrats en Excel
+                </h2>
+                <p className="font-body text-body-sm text-light-on-surface-variant">
+                  Sélection stricte par date d&apos;effet · Classeur multi-onglets (.xlsx)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExportModalOpen(false)}
+                aria-label="Fermer"
+                className="inline-flex items-center justify-center w-8 h-8 rounded text-light-on-surface-variant hover:bg-light-surface-container-low"
+              >
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleConfirmContractExcelExport}
+              className="p-gutter-lg flex flex-col gap-gutter-md"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+                <label className="flex flex-col gap-1.5">
+                  <span className="font-label text-label-md text-light-on-surface">
+                    Date de début (effet) *
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={exportStartDate}
+                    onChange={(e) => setExportStartDate(e.target.value)}
+                    placeholder="01/01/2026"
+                    className="px-3 py-2 bg-light-surface border border-light-outline-variant rounded font-body text-body-md text-light-on-surface tabular-nums"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1.5">
+                  <span className="font-label text-label-md text-light-on-surface">
+                    Date de fin (effet) *
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={exportEndDate}
+                    onChange={(e) => setExportEndDate(e.target.value)}
+                    placeholder="31/12/2026"
+                    className="px-3 py-2 bg-light-surface border border-light-outline-variant rounded font-body text-body-md text-light-on-surface tabular-nums"
+                  />
+                </label>
+              </div>
+
+              <label className="flex flex-col gap-1.5">
+                <span className="font-label text-label-md text-light-on-surface">
+                  Compagnie d&apos;assurance
+                </span>
+                <select
+                  value={exportCompany}
+                  onChange={(e) => setExportCompany(e.target.value)}
+                  className="px-3 py-2 bg-light-surface-container-lowest border border-light-outline-variant rounded font-body text-body-md text-light-on-surface"
+                >
+                  <option value="ALL">Toutes les compagnies</option>
+                  {filterCompanyOptions.map((cName) => (
+                    <option key={cName} value={cName}>
+                      {cName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1.5">
+                <span className="font-label text-label-md text-light-on-surface">
+                  Type d&apos;assurance (optionnel)
+                </span>
+                <select
+                  value={exportType}
+                  onChange={(e) => setExportType(e.target.value)}
+                  className="px-3 py-2 bg-light-surface-container-lowest border border-light-outline-variant rounded font-body text-body-md text-light-on-surface"
+                >
+                  <option value="ALL">Tous les types</option>
+                  {exportCompatibleTypes.map((tName) => (
+                    <option key={tName} value={tName}>
+                      {tName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {!exportPreview.validPeriod && exportPreview.periodError ? (
+                <div className="p-3 rounded border border-light-error bg-light-error-container text-light-on-error-container font-body text-body-sm">
+                  {exportPreview.periodError}
+                </div>
+              ) : (
+                <div className="p-3.5 rounded-md bg-light-surface border border-light-outline-variant flex flex-col gap-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-label text-label-md text-light-on-surface">
+                      Contrats retenus sur la période :
+                    </span>
+                    <span className="font-mono text-mono-md text-light-primary tabular-nums">
+                      {exportPreview.rows.length} ({exportPreview.completeCount} complet(s) ·{' '}
+                      {exportPreview.incompleteCount} incomplet(s))
+                    </span>
+                  </div>
+                  <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                    Commission fiable : {formatFcfa(exportPreview.totalCommissionFcfa)} · Prime
+                    TTC fiable : {formatFcfa(exportPreview.totalTtcPremiumFcfa)}
+                  </p>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-gutter-sm pt-2 border-t border-light-outline-variant">
+                <button
+                  type="button"
+                  onClick={() => setExportModalOpen(false)}
+                  className="px-4 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-lg"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    !exportPreview.validPeriod ||
+                    exportPreview.rows.length === 0 ||
+                    isExportingExcel
+                  }
+                  className="px-4 py-2 rounded bg-light-primary text-light-on-primary disabled:opacity-50 disabled:cursor-not-allowed font-label text-label-lg"
+                >
+                  {isExportingExcel ? 'Génération...' : 'Télécharger Excel (.xlsx)'}
                 </button>
               </div>
             </form>
